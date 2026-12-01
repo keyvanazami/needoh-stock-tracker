@@ -26,6 +26,7 @@ public final class Main {
         int inventory = 200;             // shares of each symbol
         String journal = null;
         boolean dedup = true;
+        String rosterPath = null;
 
         // Everything between the socket and the order book lives in Link.
         Link.Config link = new Link.Config();
@@ -84,6 +85,13 @@ public final class Main {
                     case "--inventory": inventory = Integer.parseInt(args[++i]); break;
                     case "--journal": journal = args[++i]; break;
                     case "--no-dedup": dedup = false; break;
+                    case "--roster": rosterPath = args[++i]; break;
+                    case "--make-roster": {
+                        java.util.List<String> names = java.nio.file.Files.readAllLines(
+                                java.nio.file.Path.of(args[++i]));
+                        Roster.mint(names);
+                        return;
+                    }
                     case "--log-size": logCap = Integer.parseInt(args[++i]); break;
                     case "--verbose": case "-v": verbose = true; break;
                     default:
@@ -127,6 +135,14 @@ public final class Main {
         Exchange exchange = new Exchange(link.seed, mm, mmSpread, mmSize);
         exchange.setStartingBalances(cash, inventory);
         Server server = new Server(udpPort, exchange, new Link(link), logCap, verbose);
+        if (rosterPath != null) {
+            try {
+                server.roster = Roster.load(java.nio.file.Path.of(rosterPath));
+            } catch (java.io.IOException e) {
+                System.err.println("could not load roster: " + e.getMessage());
+                System.exit(1);
+            }
+        }
         server.dedup = dedup;
         if (journal != null) server.openJournal(journal);
 
@@ -140,6 +156,9 @@ public final class Main {
         System.out.printf("  symbols    %s%n", tickerList(exchange));
         System.out.printf("  traders    start with %d.%02d cash and %d of each symbol%n",
                 cash / 100, cash % 100, inventory);
+        System.out.printf("  logon      %s%n", server.roster.enabled()
+                ? ("token required, " + server.roster.size() + " on the roster")
+                : "open -- any name is accepted (no --roster given)");
         System.out.printf("  link       %s%n", link.profile);
         System.out.printf("             %s  (seed %d)%n", link.describe(), link.seed);
         System.out.printf("  market maker %s, every %dms%n", mm ? "on" : "off", mmInterval);
@@ -538,6 +557,11 @@ public final class Main {
               --cash N              starting cash in cents (default 1000000 = 10,000.00)
               --inventory N         starting shares of each symbol (default 200)
               --journal FILE        append every order and trade to a CSV, by session
+              --roster FILE         require a token in HELLO; FILE holds token,team
+                                    lines. Without it any name is accepted, which
+                                    is fine on a laptop and not on a public port.
+              --make-roster FILE    mint one token per line of FILE (team names),
+                                    print the roster to stdout, exit
               --no-dedup            stop recognising retries by clOrdId, so a
                                     resent order books a second time
 

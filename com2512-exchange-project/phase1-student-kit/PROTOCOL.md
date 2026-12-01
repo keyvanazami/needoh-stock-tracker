@@ -178,8 +178,18 @@ that is even a byte out with an `E_PAYLOAD` error telling you what it expected.
 
 | off | size | field |
 |---|---|---|
-| 0 | 1 | team name length, 1..24 |
-| 1 | n | team name, ASCII |
+| 0 | 1 | length of the string that follows |
+| 1 | n | team name or logon token, ASCII |
+
+What that string has to be depends on which server you are talking to. A server
+you started yourself has no roster, so it takes whatever you send as your team
+name and lets you straight in. The shared class server has a roster, so it
+expects the **token you were given**, and takes your team name from the roster
+rather than from you — which is what stops anyone trading under someone else's
+name. A token it does not recognise gets you `E_AUTH`.
+
+Your code does not need to tell the two apart. Put your token there and it works
+against both, because a server with no roster is happy to call you by it.
 
 **`0x50 SUBSCRIBE`** — payload exactly 2 bytes
 
@@ -289,7 +299,7 @@ reason: `0` none · `1` unknown symbol · `2` bad side · `3` zero quantity ·
 
 codes: `0x01` E_MAGIC · `0x02` E_VERSION · `0x03` E_CRC · `0x04` E_LENGTH ·
 `0x05` E_TYPE · `0x06` E_SESSION · `0x07` E_PAYLOAD · `0x08` E_NOHELLO ·
-`0x09` E_RATE
+`0x09` E_RATE · `0x0A` E_AUTH
 
 Even a packet that fails to decode at all gets an error back, addressed to
 whoever appeared to send it. Both the session and sequence fields in that reply

@@ -28,6 +28,30 @@ when you resend an order, so that a retry no longer gets booked twice.
 wire format is unchanged — same envelope, same checksum, same validation rules —
 so the encoder you wrote in Phase 1 still works exactly as it did.
 
+## Connecting to the class server
+
+Everything above works against a server you run yourself, and that is how to
+develop. When you want to trade against everybody else, point your client at the
+shared one instead:
+
+```bash
+--host <address you were given>   --port 9001
+```
+
+You will also have been given a **logon token**, something like
+`TMDZ-BDC9-SDCH-QZ68`. Put it in `HELLO` where you were putting your team name.
+The exchange looks it up, takes your team name from its own list, and refuses
+anything it does not recognise with an `E_AUTH` error. Case and dashes do not
+matter, so it survives being retyped.
+
+Keep the token to yourself. Anyone who has it can trade as you, and your P&L is
+on a leaderboard everyone can see.
+
+If you get `E_AUTH`, check you copied the whole token. If you stop getting any
+reply at all after several failed attempts, that is the server refusing to talk
+to your address for a minute or so, which it does to stop people guessing
+tokens; wait a moment, fix the token, and try again.
+
 ## Start with the strategy, on its own
 
 The rule is a mean reversion strategy: it watches each symbol's price against

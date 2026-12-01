@@ -43,6 +43,26 @@ market data earned consistently less than an attentive one (around 3,900 against
 5,300–6,900). So the leaderboard is meaningful for participation even though it
 is useless for correctness.
 
+## Running it as a shared server
+
+Students can connect from anywhere, each with their own token. Mint a roster,
+deploy, and hand out the tokens:
+
+```bash
+printf 'ada\ngrace\nlinus\n' > names.txt
+java -jar ../exchange-server/dist/xchg-server.jar --make-roster names.txt > roster.csv
+../deploy/deploy.sh roster.csv
+```
+
+`../deploy/README.md` has the detail, including why the exchange is **not**
+behind Identity-Aware Proxy — IAP forwards TCP and the exchange is UDP, and
+tunnelling it over TCP would repair the packet loss the course is about.
+
+With `--roster` the string in `HELLO` has to be a token the roster knows, and
+the team name comes from the roster rather than from the client, so nobody can
+trade under somebody else's name. Without `--roster` the server behaves as it
+always has and takes any name, which is what you want on a laptop.
+
 ## Why the prices move the way they do
 
 The maker's mid follows a slow cycle plus noise rather than a random walk. This

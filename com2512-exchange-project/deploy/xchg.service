@@ -1,0 +1,31 @@
+[Unit]
+Description=COM2512 XCHG/1 exchange server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xchg
+Group=xchg
+WorkingDirectory=/opt/xchg
+ExecStart=/usr/bin/java -jar /opt/xchg/xchg-server.jar \
+    --udp-port 9001 \
+    --web-port 9000 \
+    --roster /opt/xchg/roster.csv \
+    --journal /opt/xchg/journal.csv
+Restart=always
+RestartSec=3
+
+# The roster is the only secret here, and the journal is the marking record.
+# Everything else the process touches is read-only.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/xchg
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

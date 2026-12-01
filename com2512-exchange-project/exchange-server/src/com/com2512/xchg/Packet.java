@@ -82,6 +82,7 @@ public final class Packet {
     public static final int E_PAYLOAD = 0x07;
     public static final int E_NOHELLO = 0x08;
     public static final int E_RATE    = 0x09;
+    public static final int E_AUTH    = 0x0A;   // unknown or missing token
 
     public static String typeName(int t) {
         switch (t) {
@@ -113,6 +114,7 @@ public final class Packet {
             case E_PAYLOAD: return "E_PAYLOAD";
             case E_NOHELLO: return "E_NOHELLO";
             case E_RATE: return "E_RATE";
+            case E_AUTH: return "E_AUTH";
             default: return String.format("0x%02X", code);
         }
     }

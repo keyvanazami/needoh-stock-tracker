@@ -100,8 +100,55 @@ public final class Server {
     }
 
     public final Exchange exchange;
+    /** Who may trade. An open roster accepts any name, as on a laptop. */
+    public Roster roster = Roster.open();
     /** --no-dedup turns idempotency off, to demonstrate what it was doing. */
     public boolean dedup = true;
+
+    /**
+     * Failed logons per source address, so a public port cannot be used to
+     * brute-force tokens or as a reflector. After FAILED_AUTH_LIMIT failures
+     * inside FAILED_AUTH_WINDOW_MS we stop answering that address entirely:
+     * silence is the only reply that cannot be amplified. Only FAILURES are
+     * counted, so a student who logs in correctly is never affected.
+     */
+    public static final int FAILED_AUTH_LIMIT = 30;
+    public static final long FAILED_AUTH_WINDOW_MS = 60_000;
+    private final Map<String, long[]> failedAuth = new ConcurrentHashMap<>();
+    public final AtomicLong authFailures = new AtomicLong();
+    public final AtomicLong authSilenced = new AtomicLong();
+
+    /**
+     * True when this address has failed too often and should hear nothing.
+     *
+     * An address that already holds a live session is never silenced. The
+     * threat this defends against is a SPOOFED source address being used to
+     * bounce traffic at a victim, and a spoofed address can never have
+     * completed a logon. Meanwhile a whole cohort can sit behind one campus
+     * NAT, so without this exemption a few students mistyping their tokens
+     * would lock out everyone sharing their public address.
+     */
+    private boolean authSilenced(String ip) {
+        long[] st = failedAuth.get(ip);
+        if (st == null) return false;
+        for (Session live : sessions.values())
+            if (live.addr.getHostAddress().equals(ip)) return false;
+        if (System.currentTimeMillis() - st[1] > FAILED_AUTH_WINDOW_MS) {
+            failedAuth.remove(ip);
+            return false;
+        }
+        return st[0] >= FAILED_AUTH_LIMIT;
+    }
+
+    private void noteAuthFailure(String ip) {
+        long now = System.currentTimeMillis();
+        failedAuth.compute(ip, (k, st) -> {
+            if (st == null || now - st[1] > FAILED_AUTH_WINDOW_MS) return new long[]{1, now};
+            st[0]++;
+            return st;
+        });
+        authFailures.incrementAndGet();
+    }
     public final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final ArrayDeque<LogEntry> log = new ArrayDeque<>();
     private final int logCap;
@@ -238,15 +285,40 @@ public final class Server {
         String key = addr.getHostAddress() + ":" + port;
 
         if (p.type == Packet.T_HELLO) {
-            String team = "anon";
+            String credential = "";
             if (p.payload.length >= 1) {
                 int n = p.payload[0] & 0xFF;
                 if (n > 0 && 1 + n <= p.payload.length)
-                    team = new String(p.payload, 1, n, StandardCharsets.US_ASCII);
+                    credential = new String(p.payload, 1, n, StandardCharsets.US_ASCII);
             }
-            team = team.replaceAll("[^\\x20-\\x7E]", "").trim();
-            if (team.isEmpty()) team = "anon";
-            if (team.length() > 24) team = team.substring(0, 24);
+
+            String team;
+            if (roster.enabled()) {
+                // A public port: the string must be a token we issued, and the
+                // team name comes from the roster so nobody can trade as
+                // somebody else.
+                String ip = addr.getHostAddress();
+                if (authSilenced(ip)) {
+                    authSilenced.incrementAndGet();
+                    addLog(inEntry(lo, peer, "HELLO", p.session, p.seq, len, "silenced",
+                            "too many failed logons from " + ip + "; not replying", hex));
+                    return;                      // the only unamplifiable reply
+                }
+                team = roster.teamFor(credential);
+                if (team == null) {
+                    noteAuthFailure(ip);
+                    addLog(inEntry(lo, peer, "HELLO", p.session, p.seq, len, "E_AUTH",
+                            "token not on the roster", hex));
+                    send(addr, port, null, Packet.T_ERROR,
+                            Packet.errorPayload(Packet.E_AUTH, p.seq, "bad token"));
+                    return;
+                }
+            } else {
+                // A laptop: no roster, so the string is just a name.
+                team = credential.replaceAll("[^\\x20-\\x7E]", "").trim();
+                if (team.isEmpty()) team = "anon";
+                if (team.length() > 24) team = team.substring(0, 24);
+            }
 
             Session s = sessions.get(key);
             if (s == null) {
