@@ -38,6 +38,10 @@ PROJECT="$(gcloud config get-value project 2>/dev/null)"
 [[ -n "$PROJECT" && "$PROJECT" != "(unset)" ]] || { echo "no project set: gcloud config set project ..." >&2; exit 2; }
 echo "project $PROJECT, zone $ZONE, vm $NAME"
 
+# Idempotent, and the usual reason a first run fails on a fresh project.
+echo "making sure Compute Engine is enabled ..."
+gcloud services enable compute.googleapis.com --quiet
+
 # --- the VM -----------------------------------------------------------------
 if ! gcloud compute instances describe "$NAME" --zone "$ZONE" >/dev/null 2>&1; then
   echo "creating $NAME ..."
@@ -49,7 +53,17 @@ if ! gcloud compute instances describe "$NAME" --zone "$ZONE" >/dev/null 2>&1; t
     --tags xchg-server \
     --metadata-from-file startup-script="$HERE/startup.sh"
   echo "waiting for first boot to install the JRE ..."
-  sleep 45
+  for i in $(seq 1 30); do
+    if gcloud compute ssh "$NAME" --zone "$ZONE" --quiet \
+         --command 'test -x /usr/bin/java && test -d /opt/xchg' >/dev/null 2>&1; then
+      echo "  ready after ~$((i * 10))s"
+      break
+    fi
+    sleep 10
+    [[ $i -eq 30 ]] && { echo "VM never finished its startup script; check:" >&2
+      echo "  gcloud compute ssh $NAME --zone $ZONE --command 'sudo journalctl -u google-startup-scripts'" >&2
+      exit 1; }
+  done
 else
   echo "$NAME already exists, reusing it"
 fi
